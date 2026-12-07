@@ -190,7 +190,7 @@ def _fold(contracts: list[ContractSpec], operation: str, name: str | None) -> di
 
 @tool
 def compose(contracts: list[ContractSpec], name: str | None = None, discharge: bool = False,
-            timeout: float = 60, backend: Backend = "auto") -> dict:
+            eliminate: bool = False, timeout: float = 60, backend: Backend = "auto") -> dict:
     """Parallel composition of two or more contracts (the contract of the
     system made of the components). Variables with the same name are
     connected; no variable can be an output of two contracts.
@@ -200,14 +200,27 @@ def compose(contracts: list[ContractSpec], name: str | None = None, discharge: b
     a component implied by the component that drives its inputs is dropped,
     then the redundant terms; each test is one model-checking call. That
     result is an abstraction of the composition: a refinement proved on it
-    holds for the composition, a failed one may not."""
-    if not discharge:
+    holds for the composition, a failed one may not.
+
+    With eliminate, the variables that connect the contracts are removed:
+    the result has only the inputs and outputs of the system, and its
+    assumptions name the inputs only. One contract must drive the other (no
+    feedback); the terms must have no temporal operator (computed exactly)
+    or be GR(1): an initial term, G f, or G F f, with X only in f (computed
+    soundly, by z3). Booleans, reals, and integer ranges. The result is an
+    abstraction of the composition, as with discharge. discharge and
+    eliminate are exclusive."""
+    if not (discharge or eliminate):
         return _fold(contracts, "compose", name)
     if len(contracts) < 2:
         raise ValueError("give at least two contracts")
     result = contracts[0].build()
     for spec in contracts[1:]:
-        result = result.compose(spec.build(), discharge=True, backend=backend, timeout=timeout)
+        if eliminate:
+            result = result.compose(spec.build(), discharge=discharge, eliminate=True)
+        else:
+            result = result.compose(spec.build(), discharge=True, backend=backend,
+                                    timeout=timeout)
     if name:
         result.name = name
     return result.to_dict()
@@ -266,7 +279,8 @@ def merge(contracts: list[ContractSpec], name: str | None = None, discharge: boo
 
 @tool
 def divide(system: ContractSpec, part: ContractSpec, name: str | None = None,
-           discharge: bool = False, timeout: float = 60, backend: Backend = "auto") -> dict:
+           discharge: bool = False, eliminate: bool = False, timeout: float = 60,
+           backend: Backend = "auto") -> dict:
     """The contract of the missing component: the largest contract C such that
     part composed with C refines system. (A & G', (G & A') | !(A & G')).
 
@@ -274,7 +288,17 @@ def divide(system: ContractSpec, part: ContractSpec, name: str | None = None,
     system and the guarantees of part (under the assumptions of part that
     system does not give), and guarantees the guarantees of system and the
     assumptions of part. It is the same contract, then the redundant terms
-    are dropped; each test is one model-checking call."""
+    are dropped; each test is one model-checking call.
+
+    With eliminate, the variables that system and part share (outputs of
+    both, inputs of both) are removed from the result, and its assumptions
+    name its inputs only. The terms must have no temporal operator
+    (computed exactly) or be GR(1), as for compose. The result refines the
+    quotient: part composed with it still refines system. discharge and
+    eliminate are exclusive."""
+    if eliminate:
+        return system.build().divide(part.build(), name, discharge=discharge,
+                                     eliminate=True).to_dict()
     if not discharge:
         return system.build().divide(part.build(), name).to_dict()
     return system.build().divide(part.build(), name, discharge=True, backend=backend,
