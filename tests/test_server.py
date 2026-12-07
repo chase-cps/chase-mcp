@@ -642,3 +642,21 @@ def test_times_without_a_period():
     c = {"name": "Req", "outputs": {"x": [0, 9]}, "guarantees": ["G[0s,5s] (x <= 5)"]}
     error, out = call("refines", {"refined": c, "abstract": c})
     assert error and "give the period" in out
+
+
+def test_compose_and_divide_with_eliminate():
+    # Nuzzo et al., MEMOCODE 2014, Fig. 1: y connects L to Div and is removed.
+    legacy = {"name": "L", "inputs": {"x": "real"}, "outputs": {"y": "real"},
+              "guarantees": ["y > x"]}
+    div = {"name": "Div", "inputs": {"y": "real"}, "outputs": {"z": "real"},
+           "assumptions": ["y != 0"], "guarantees": ["z = 1 / y | y = 0"]}
+    err, sys_ = call("compose", {"contracts": [legacy, div], "eliminate": True})
+    assert not err and sys_["inputs"] == {"x": "real"} and sys_["outputs"] == {"z": "real"}
+    assert sys_["assumptions"] == ["0 <= x"]
+    spec = {"name": "S", "inputs": {"x": "real"}, "outputs": {"z": "real"},
+            "assumptions": ["x >= 0"], "guarantees": ["z > 0 & x * z < 1"]}
+    err, q = call("divide", {"system": spec, "part": div, "eliminate": True})
+    assert not err and q["inputs"] == {"x": "real"} and q["outputs"] == {"y": "real"}
+    err, msg = call("compose", {"contracts": [legacy, div], "eliminate": True,
+                                "discharge": True})
+    assert err and "exclusive" in msg
