@@ -644,6 +644,7 @@ def test_times_without_a_period():
     assert error and "give the period" in out
 
 
+@pytest.mark.skipif(not ADAPTERS["z3"].available(), reason="z3 not installed")
 def test_compose_and_divide_with_eliminate():
     # Nuzzo et al., MEMOCODE 2014, Fig. 1: y connects L to Div and is removed.
     legacy = {"name": "L", "inputs": {"x": "real"}, "outputs": {"y": "real"},
